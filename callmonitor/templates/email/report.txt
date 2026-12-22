@@ -1,0 +1,55 @@
+{{ title }}
+{{ period }} ({{ tz }})
+
+{% if s.total == 0 %}
+NO CALLS were recorded in this period. If calls were expected, check that ingestion is working.
+
+{% endif %}
+Total calls: {{ s.total }}
+Analysed: {{ s.done }} ({{ s.conversations }} conversations)
+Pending: {{ s.pending }}
+Failed: {{ s.failed }}
+{% if s.pending or s.failed %}
+The figures below do not include the pending and failed calls.
+{% endif %}
+
+Average score: {{ s.avg_score|score }}{% if s.avg_score is not none %} (from {{ s.conversations }} call{{ "" if s.conversations == 1 else "s" }}{% if s.conversations < low_sample %}, low sample{% endif %}; {{ change }}){% endif %}
+
+Satisfaction: {% for name, n in s.satisfaction.items() %}{{ name }} {{ n }}{{ ", " if not loop.last }}{% endfor %}
+
+Resolution: {% for name, n in s.resolution.items() %}{{ name }} {{ n }}{{ ", " if not loop.last }}{% endfor %}
+
+Needs attention: {{ s.needs_attention }}
+{% if agents %}
+
+AGENTS
+{% for a in agents %}
+- {{ a.agent_name }}: average {{ a.avg_score|score }} from {{ a.calls }} call{{ "" if a.calls == 1 else "s" }}{% if a.calls < low_sample %} (low sample){% endif %}; satisfied {{ a.satisfied }}, dissatisfied {{ a.dissatisfied }}, needs attention {{ a.needs_attention }}
+{% if a.top_flags %}
+  Common flags: {{ a.top_flags|join("; ") }}
+{% endif %}
+{% endfor %}
+{% endif %}
+{% if issues %}
+
+TOP ISSUES
+{% for i in issues %}
+- {{ i.issue_category }}: {{ i.count }}
+{% endfor %}
+{% endif %}
+{% if attention %}
+
+CALLS NEEDING ATTENTION{% if s.needs_attention > attention|length %} (newest {{ attention|length }} of {{ s.needs_attention }}){% endif %}
+
+{% for c in attention %}
+- {{ c.when }}, {{ c.agent }}{% if c.agent_score is not none %}, score {{ c.agent_score }}{% endif %}
+
+{% if c.attention_reason %}
+  Reason: {{ c.attention_reason }}
+{% endif %}
+  {{ c.call_summary }}
+  {{ c.url }}
+{% endfor %}
+{% endif %}
+
+Dashboard: {{ dashboard_url }}

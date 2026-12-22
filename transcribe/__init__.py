@@ -9,9 +9,9 @@ Works with any language Whisper supports (auto-detected by default), any audio
 format ffmpeg can read, on CPU or GPU.
 """
 
-from .engine import WhisperTranscriber
 from .audio import AudioPreprocessor, StereoSplitter
-from .pipeline import TranscriptionPipeline, CallTranscript
+from .engine import WhisperTranscriber
+from .pipeline import CallTranscript, TranscriptionPipeline
 
 __version__ = "1.0.0"
 

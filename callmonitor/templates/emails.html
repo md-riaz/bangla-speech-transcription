@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Emails{% endblock %}
+{% block content %}
+<h1>Emails</h1>
+<p class="muted">Reports and alerts, newest first. Times are in {{ timezone_name }}.</p>
+{% if emails %}
+<table class="stack">
+  <thead><tr><th>Created</th><th>Type</th><th>Subject and recipients</th><th>Status</th><th class="num">Attempts</th><th>Last error</th></tr></thead>
+  <tbody>
+    {% for e in emails %}
+    <tr>
+      <td data-label="Created" class="nowrap">{{ e.created_at|local('%d %b, %H:%M') }}</td>
+      <td data-label="Type">{{ e.kind|label('email_kind') }}</td>
+      <td data-label="Subject">{{ e.subject }}<div class="muted small">{{ e.recipients|join(', ') }}</div></td>
+      <td data-label="Status">{{ e.status|label('email_status') }}
+        {% if e.sent_at %}<div class="muted small">{{ e.sent_at|local('%d %b, %H:%M') }}</div>
+        {% elif e.status == 'pending' and e.attempts %}<div class="muted small">next try {{ e.next_attempt_at|local('%d %b, %H:%M') }}</div>{% endif %}</td>
+      <td data-label="Attempts" class="num">{{ e.attempts }}</td>
+      <td data-label="Last error">{{ e.last_error or '–' }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a href="/emails?page={{ page - 1 }}">← Newer</a>{% else %}<span></span>{% endif %}
+  <span>Page {{ page }}</span>
+  {% if more %}<a href="/emails?page={{ page + 1 }}">Older →</a>{% else %}<span></span>{% endif %}
+</nav>
+{% else %}<p>No emails yet.</p>{% endif %}
+{% endblock %}

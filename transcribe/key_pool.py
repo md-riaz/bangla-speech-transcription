@@ -1,6 +1,8 @@
 """
 Gemini API key pool with automatic rotation on 429 RESOURCE_EXHAUSTED.
 
+A rate-limited key is skipped for a cooldown period, then used again.
+
 Supports multiple keys from .env / config.env so you can pool free-tier
 quotas across several Google AI Studio projects:
 
@@ -23,16 +25,20 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Optional
+import time
+from typing import Any, Callable, Optional
 
 log = logging.getLogger(__name__)
 
 
 class AllKeysExhaustedError(Exception):
-    """Raised when every key in the pool has hit RESOURCE_EXHAUSTED."""
+    """Raised when every key in the pool is cooling down after a rate limit."""
 
 
 def _is_rate_limit_error(exc: Exception) -> bool:
+    code = getattr(exc, "code", None)
+    if isinstance(code, int):
+        return code == 429
     msg = str(exc).upper()
     return "429" in msg or "RESOURCE_EXHAUSTED" in msg or "QUOTA_EXCEEDED" in msg
 
@@ -40,18 +46,27 @@ def _is_rate_limit_error(exc: Exception) -> bool:
 class GeminiKeyPool:
     """Round-robin key pool that rotates to the next key on 429."""
 
-    def __init__(self, keys: list[str]):
-        if not keys:
+    def __init__(
+        self,
+        keys: list[str],
+        cooldown: float = 60.0,
+        timeout: float = 300.0,
+        base_url: Optional[str] = None,
+    ):
+        # Deduplicate while preserving order
+        self._keys: list[str] = list(dict.fromkeys(k for k in keys or [] if k))
+        if not self._keys:
             raise ValueError(
                 "No Google API keys provided. Set GOOGLE_API_KEY (or "
                 "GOOGLE_API_KEYS / GOOGLE_API_KEY_1..N for multiple keys) "
                 "in your .env or config.env file. "
                 "Free keys: https://aistudio.google.com"
             )
-        # Deduplicate while preserving order
-        self._keys: list[str] = list(dict.fromkeys(k for k in keys if k))
+        self.cooldown = cooldown
+        self.timeout = timeout
+        self.base_url = base_url or None
         self._current: int = 0
-        self._exhausted: set[int] = set()
+        self._cooling: dict[int, float] = {}  # key index -> time.monotonic() when ready
         self._clients: dict[int, Any] = {}
 
     # ------------------------------------------------------------------
@@ -63,9 +78,10 @@ class GeminiKeyPool:
         """Build a pool from: CLI flag > config.env > os.environ."""
         from .config import load_config
         cfg = load_config()
+        base_url = cfg.get("GEMINI_BASE_URL") or os.environ.get("GEMINI_BASE_URL")
 
         if explicit_key:
-            return cls([explicit_key])
+            return cls([explicit_key], base_url=base_url)
 
         # Option A: GOOGLE_API_KEYS=key1,key2,...
         raw = cfg.get("GOOGLE_API_KEYS") or os.environ.get("GOOGLE_API_KEYS", "")
@@ -73,7 +89,7 @@ class GeminiKeyPool:
             keys = [k.strip() for k in raw.split(",") if k.strip()]
             if keys:
                 log.info("Loaded %d API key(s) from GOOGLE_API_KEYS", len(keys))
-                return cls(keys)
+                return cls(keys, base_url=base_url)
 
         # Option B: GOOGLE_API_KEY_1, GOOGLE_API_KEY_2, ...
         keys = []
@@ -86,12 +102,12 @@ class GeminiKeyPool:
             i += 1
         if keys:
             log.info("Loaded %d API key(s) from GOOGLE_API_KEY_1..%d", len(keys), i - 1)
-            return cls(keys)
+            return cls(keys, base_url=base_url)
 
         # Option C: single GOOGLE_API_KEY
         key = cfg.get("GOOGLE_API_KEY") or os.environ.get("GOOGLE_API_KEY", "")
         if key:
-            return cls([key])
+            return cls([key], base_url=base_url)
 
         raise ValueError(
             "No Google API key found. Set GOOGLE_API_KEY in your environment "
@@ -103,51 +119,85 @@ class GeminiKeyPool:
     # ------------------------------------------------------------------
 
     def get_client(self) -> tuple[Any, int]:
-        """Return (genai.Client, key_index) for the next active key.
+        """Return (genai.Client, key_index) for the next ready key.
 
-        Raises AllKeysExhaustedError if every key is rate-limited.
+        Raises AllKeysExhaustedError if every key is cooling down.
         """
-        if len(self._exhausted) >= len(self._keys):
-            raise AllKeysExhaustedError(
-                f"All {len(self._keys)} API key(s) have hit the daily rate limit "
-                "(RESOURCE_EXHAUSTED). Wait until tomorrow or add more keys — see "
-                "GOOGLE_API_KEYS in config.example.env."
-            )
-
-        # Advance past any exhausted keys
-        for _ in range(len(self._keys)):
-            if self._current not in self._exhausted:
+        for offset in range(len(self._keys)):
+            idx = (self._current + offset) % len(self._keys)
+            if self._ready(idx):
                 break
-            self._current = (self._current + 1) % len(self._keys)
+        else:
+            raise self._exhausted_error()
 
-        idx = self._current
+        self._current = idx
         if idx not in self._clients:
             from google import genai
-            self._clients[idx] = genai.Client(api_key=self._keys[idx])
+            from google.genai import types
+
+            self._clients[idx] = genai.Client(
+                api_key=self._keys[idx],
+                http_options=types.HttpOptions(
+                    timeout=int(self.timeout * 1000),  # the SDK expects milliseconds
+                    base_url=self.base_url,
+                ),
+            )
             log.debug("Gemini client created for key #%d", idx + 1)
 
         return self._clients[idx], idx
 
+    def run(self, request: Callable[[Any], Any]) -> Any:
+        """Call request(client), moving to another key on 429.
+
+        Each key is tried at most once, so this never waits and never loops.
+        """
+        tried: set[int] = set()
+        while True:
+            client, idx = self.get_client()
+            if idx in tried:
+                raise self._exhausted_error()
+            tried.add(idx)
+            try:
+                return request(client)
+            except Exception as e:
+                if not _is_rate_limit_error(e):
+                    raise
+                self.mark_exhausted(idx)
+
     def mark_exhausted(self, key_index: int) -> None:
         """Record that key_index returned 429; advance to the next key."""
-        self._exhausted.add(key_index)
-        remaining = len(self._keys) - len(self._exhausted)
-        if remaining > 0:
-            log.warning(
-                "Key #%d hit RESOURCE_EXHAUSTED — rotating to next key (%d remaining).",
-                key_index + 1, remaining,
-            )
+        self._cooling[key_index] = time.monotonic() + self.cooldown
+        log.warning(
+            "Key #%d hit RESOURCE_EXHAUSTED — cooling down for %.0fs (%d ready).",
+            key_index + 1, self.cooldown, self.active_count,
+        )
         self._current = (key_index + 1) % len(self._keys)
 
+    def seconds_until_available(self) -> float:
+        """0 when a key is ready, otherwise the wait until the next one is."""
+        now = time.monotonic()
+        return min(max(0.0, self._cooling.get(i, now) - now) for i in range(len(self._keys)))
+
     def reset(self) -> None:
-        """Clear exhausted set. Call at the start of each day's batch run."""
-        self._exhausted.clear()
+        """Clear all cooldowns."""
+        self._cooling.clear()
         self._current = 0
 
     @property
     def active_count(self) -> int:
-        return len(self._keys) - len(self._exhausted)
+        return sum(self._ready(i) for i in range(len(self._keys)))
 
     @property
     def total_count(self) -> int:
         return len(self._keys)
+
+    def _ready(self, idx: int) -> bool:
+        return self._cooling.get(idx, 0.0) <= time.monotonic()
+
+    def _exhausted_error(self) -> AllKeysExhaustedError:
+        return AllKeysExhaustedError(
+            f"All {len(self._keys)} API key(s) are rate limited (RESOURCE_EXHAUSTED). "
+            f"Next retry possible in {self.seconds_until_available():.0f}s. If the daily "
+            "quota is used up, wait until tomorrow or add more keys — see "
+            "GOOGLE_API_KEYS in config.example.env."
+        )

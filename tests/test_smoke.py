@@ -5,9 +5,9 @@ helpers behave. Run with: pytest
 """
 
 from transcribe import __version__
+from transcribe.analyze_cli import build_parser as build_analyze_parser
 from transcribe.audio import AudioPreprocessor, StereoSplitter
 from transcribe.cli import build_parser
-from transcribe.analyze_cli import build_parser as build_analyze_parser
 from transcribe.pipeline import _srt_timestamp
 
 
@@ -110,7 +110,7 @@ def test_key_pool_deduplicates():
 
 
 def test_key_pool_rotation():
-    from transcribe.key_pool import GeminiKeyPool, AllKeysExhaustedError
+    from transcribe.key_pool import AllKeysExhaustedError, GeminiKeyPool
     pool = GeminiKeyPool(["k1", "k2"])
     pool._clients = {0: "client0", 1: "client1"}
     _, idx = pool.get_client()

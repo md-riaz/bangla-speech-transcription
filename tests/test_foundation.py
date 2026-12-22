@@ -4,8 +4,8 @@ import pytest
 
 pytest.importorskip("psycopg")
 
-from callmonitor.db import connect, migrate  # noqa: E402
-from callmonitor.settings import SettingsError, load_settings  # noqa: E402
+from callmonitor.db import connect, migrate
+from callmonitor.settings import SettingsError, load_settings
 
 
 def test_missing_settings_are_named():

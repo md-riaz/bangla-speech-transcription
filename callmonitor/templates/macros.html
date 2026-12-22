@@ -1,0 +1,20 @@
+{% macro average(value, calls) -%}
+<strong>{{ value|score }}</strong>
+<span class="muted">from {{ calls }} call{{ '' if calls == 1 else 's' }}</span>
+{%- if value is not none and calls < LOW_SAMPLE %} <span class="tag">low sample</span>{% endif %}
+{%- endmacro %}
+
+{% macro period_picker(period, action) %}
+<div class="period">
+  <ul class="presets" aria-label="Quick date ranges">
+    {% for p in period.presets %}
+    <li><a href="{{ action }}?{{ p.query }}" {% if p.current %}aria-current="true"{% endif %}>{{ p.name }}</a></li>
+    {% endfor %}
+  </ul>
+  <form method="get" action="{{ action }}" class="range">
+    <label>From <input type="date" name="from" value="{{ period['from'] }}"></label>
+    <label>To <input type="date" name="to" value="{{ period['to'] }}"></label>
+    <button type="submit">Show</button>
+  </form>
+</div>
+{% endmacro %}

@@ -1,0 +1,21 @@
+Call alert
+{{ reasons|join(", ") }}
+
+Agent: {{ call.agent }}
+Time: {{ call.when }} ({{ tz }})
+{% if call.queue_name %}
+Queue: {{ call.queue_name }}
+{% endif %}
+Direction: {{ call.direction }}
+Score: {{ "n/a" if call.agent_score is none else call.agent_score }}
+Satisfaction: {{ call.customer_satisfaction }}
+Resolution: {{ call.resolution }}
+Sentiment: {{ call.customer_sentiment }}
+{% if call.attention_reason %}
+
+Why: {{ call.attention_reason }}
+{% endif %}
+
+Summary: {{ call.call_summary }}
+
+Open the call: {{ call.url }}

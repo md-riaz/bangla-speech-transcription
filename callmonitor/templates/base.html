@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}{% endblock %} · Call Monitor</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  {% if user %}
+  <header class="top">
+    <span class="brand">Call Monitor</span>
+    <nav aria-label="Main">
+      {% set path = request.url.path %}
+      <a href="/" {% if path == '/' %}aria-current="page"{% endif %}>Overview</a>
+      <a href="/calls" {% if path.startswith('/calls') %}aria-current="page"{% endif %}>Calls</a>
+      <a href="/agents" {% if path == '/agents' %}aria-current="page"{% endif %}>Agents</a>
+      {% if user.role == 'admin' %}
+      <a href="/emails" {% if path == '/emails' %}aria-current="page"{% endif %}>Emails</a>
+      {% endif %}
+    </nav>
+    <form method="post" action="/logout" class="logout">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <span class="who">{{ user.email }}</span>
+      <button type="submit" class="quiet">Log out</button>
+    </form>
+  </header>
+  {% endif %}
+  <main id="main">
+    {% block content %}{% endblock %}
+  </main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% from "macros.html" import average, period_picker %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<h1>Overview</h1>
+{% for w in warnings %}<p class="alert" role="alert"><strong>Warning:</strong> {{ w }}</p>{% endfor %}
+{{ period_picker(period, '/') }}
+{% set range = 'from=' ~ period['from'] ~ '&to=' ~ period['to'] %}
+
+<dl class="figures">
+  <div><dt>Calls analysed</dt>
+    <dd><strong>{{ s.done }}</strong> <span class="muted">of {{ s.total }} recorded</span></dd></div>
+  <div><dt>Average score (out of 100)</dt><dd>{{ average(s.avg_score, s.conversations) }}</dd></div>
+  <div><dt>Resolution rate</dt>
+    <dd>{% if s.conversations %}<strong>{{ (100 * s.resolution.resolved / s.conversations)|round|int }}%</strong>
+      <span class="muted">{{ s.resolution.resolved }} of {{ s.conversations }} conversations</span>
+      {% if s.conversations < LOW_SAMPLE %}<span class="tag">low sample</span>{% endif %}
+      {% else %}<strong>–</strong>{% endif %}</dd></div>
+  <div><dt>Need attention</dt>
+    <dd><strong><a href="/calls?{{ range }}&attention=yes">{{ s.needs_attention }}</a></strong>
+      <span class="muted">calls</span></dd></div>
+  <div><dt>Not yet analysed</dt>
+    <dd><strong>{{ s.pending }}</strong> <span class="muted">waiting, {{ s.failed }} failed</span></dd></div>
+</dl>
+
+<div class="columns">
+  {% for title, split, group, param in [('Customer satisfaction', s.satisfaction, 'satisfaction', 'satisfaction'), ('Resolution', s.resolution, 'resolution', '')] %}
+  <section>
+    <h2>{{ title }}</h2>
+    <table class="split">
+      <thead><tr><th>Outcome</th><th class="num">Calls</th><th class="num">Share</th><th aria-hidden="true"></th></tr></thead>
+      <tbody>
+        {% for key, name in LABELS[group].items() %}
+        {% set count = split.get(key, 0) %}
+        {% set share = 100 * count / s.conversations if s.conversations else 0 %}
+        <tr>
+          <th scope="row">{% if param %}<a href="/calls?{{ range }}&{{ param }}={{ key }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</th>
+          <td class="num">{{ count }}</td>
+          <td class="num">{{ share|round|int }}%</td>
+          <td class="barcell"><svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="8"/><rect class="fill" width="{{ share }}" height="8"/></svg></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endfor %}
+</div>
+
+<section>
+  <h2>Daily trend</h2>
+  <div class="columns">
+    {% for title, key, top in [('Calls per day', 'calls', most_calls), ('Average score per day', 'score', 100)] %}
+    <figure>
+      <figcaption>{{ title }} <span class="muted">(top of chart = {{ top }})</span></figcaption>
+      <svg class="trend" viewBox="0 0 1000 100" preserveAspectRatio="none" role="img"
+           aria-label="{{ title }} from {{ period['from'] }} to {{ period['to'] }}. The same numbers are in the table below.">
+        {% for b in charts[key] %}
+        <rect class="fill" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.width }}" height="{{ b.height }}"><title>{{ b.day.strftime('%d %b') }}: {{ b.value|score }}{% if key == 'score' %} ({{ b.calls }} calls that day){% endif %}</title></rect>
+        {% endfor %}
+        <line class="axis" x1="0" y1="100" x2="1000" y2="100"/>
+      </svg>
+      <div class="ends muted"><span>{{ period['from'].strftime('%d %b') }}</span><span>{{ period['to'].strftime('%d %b') }}</span></div>
+    </figure>
+    {% endfor %}
+  </div>
+  <details>
+    <summary>Show daily numbers</summary>
+    <table>
+      <thead><tr><th>Day</th><th class="num">All calls</th><th class="num">Average score</th></tr></thead>
+      <tbody>
+        {% for d in trend %}
+        <tr><th scope="row">{{ d.day.strftime('%d %b %Y') }}</th><td class="num">{{ d.calls }}</td><td class="num">{{ d.avg_score|score }}{% if d.avg_score is not none and d.calls < LOW_SAMPLE %} <span class="tag">low sample</span>{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
+</section>
+
+<section>
+  <h2>Calls needing attention</h2>
+  {% if attention %}
+  <table class="stack">
+    <thead><tr><th>Time</th><th>Agent</th><th class="num">Score</th><th>Why</th></tr></thead>
+    <tbody>
+      {% for c in attention %}
+      <tr>
+        <td data-label="Time" class="nowrap"><a href="/calls/{{ c.id }}">{{ c.started_at|local('%d %b, %H:%M') }}</a></td>
+        <td data-label="Agent">{{ c.agent_name or 'Unknown' }}</td>
+        <td data-label="Score" class="num">{{ c.agent_score|score }}</td>
+        <td data-label="Why" lang="{{ analysis_lang }}">{{ c.attention_reason or c.call_summary or '–' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No calls need attention in this period.</p>{% endif %}
+</section>
+
+<section>
+  <h2>Top issues</h2>
+  {% if issues %}
+  <table class="narrow">
+    <thead><tr><th>Category</th><th class="num">Calls</th></tr></thead>
+    <tbody>{% for i in issues %}<tr><th scope="row">{{ i.issue_category|label('category') }}</th><td class="num">{{ i.count }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No analysed calls in this period.</p>{% endif %}
+</section>
+<p class="muted small">Times and dates are in {{ timezone_name }}.</p>
+{% endblock %}
