@@ -1,0 +1,17 @@
+# Allow only what the image needs, so .env, ssh/, .git and recordings never enter it.
+*
+!transcribe
+!callmonitor
+!docker/requirements.txt
+**/__pycache__
+**/*.py[cod]
+**/.env*
+**/*.mp3
+**/*.wav
+**/*.ogg
+**/*.opus
+**/*.flac
+**/*.m4a
+**/*.aac
+**/*.gsm
+**/*.amr

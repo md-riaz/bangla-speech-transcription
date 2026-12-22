@@ -1,0 +1,6 @@
+# Used with `docker compose --profile https up -d`. DOMAIN is set in .env.
+{$DOMAIN} {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy web:8080
+}

@@ -1,0 +1,115 @@
+# FusionPBX call monitoring service. Setup: docs/DEPLOY.md
+name: callmonitor
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app: &app
+  image: callmonitor:local
+  env_file: ${CALLMONITOR_ENV_FILE:-.env}
+  init: true
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: *logging
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  db:
+    image: postgres:17-alpine
+    user: postgres
+    # Only these variables: the database does not need the other secrets in .env.
+    environment:
+      POSTGRES_USER: callmonitor
+      POSTGRES_DB: callmonitor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # -h forces TCP, which stays closed while the first-run initialisation is going on.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "callmonitor", "-d", "callmonitor"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+    stop_grace_period: 60s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: *logging
+
+  migrate:
+    <<: *app
+    build: .
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  scheduler:
+    <<: *app
+    command: ["scheduler"]
+    stop_grace_period: 60s
+    volumes:
+      - data:/data
+      - ${SSH_DIR:-./ssh}:/ssh:ro
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    # Time to finish the current call, or release it, before being killed.
+    stop_grace_period: 60s
+    volumes:
+      - data:/data
+      - ${SSH_DIR:-./ssh}:/ssh:ro
+
+  web:
+    <<: *app
+    command: ["web"]
+    volumes:
+      - data:/data
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${WEB_PORT:-8080}:8080"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: [https]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    logging: *logging
+
+volumes:
+  pgdata:
+  data:
+  caddy_data:
+  caddy_config:

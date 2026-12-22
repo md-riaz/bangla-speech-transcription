@@ -37,7 +37,7 @@ REQUIRED_COLUMNS = {
     ),
     "v_call_center_agents": ("call_center_agent_uuid", "domain_uuid", "agent_name"),
     "v_call_center_queues": ("call_center_queue_uuid", "queue_name"),
-    "v_extensions": ("extension_uuid", "extension", "effective_caller_id_name"),
+    "v_extensions": ("extension_uuid", "domain_uuid", "extension", "effective_caller_id_name"),
 }
 
 _LENGTH = "COALESCE(NULLIF(record_length, 0), billsec, 0)"

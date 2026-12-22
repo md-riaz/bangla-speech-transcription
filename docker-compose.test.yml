@@ -1,0 +1,46 @@
+# End-to-end test stack, layered over docker-compose.yml with fake external services.
+# Do not run it by hand: tests/e2e/run.sh generates the keys and settings it needs.
+services:
+  fakepbx:
+    image: callmonitor-e2e-fakepbx
+    build: ./tests/e2e/fakepbx
+    environment:
+      POSTGRES_DB: fusionpbx
+      POSTGRES_PASSWORD: ${PBX_ADMIN_PASSWORD:?run tests/e2e/run.sh}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      PBX_DB_PASSWORD: ${PBX_DB_PASSWORD:?run tests/e2e/run.sh}
+    volumes:
+      - ${E2E_DIR:?run tests/e2e/run.sh}/pbx:/pbx-keys:ro
+      - ${E2E_DIR}/recordings:/var/lib/freeswitch/recordings:ro
+    # Throwaway data; this also keeps `down` without -v from leaving anonymous volumes behind.
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "fusionpbx"]
+      interval: 3s
+      retries: 30
+
+  fakegemini:
+    image: callmonitor:local
+    entrypoint: ["python", "/fake_gemini.py"]
+    volumes:
+      - ./tests/e2e/fake_gemini.py:/fake_gemini.py:ro
+
+  mailpit:
+    image: axllent/mailpit
+
+  scheduler:
+    depends_on:
+      fakepbx:
+        condition: service_healthy
+      fakegemini:
+        condition: service_started
+      mailpit:
+        condition: service_started
+
+  worker:
+    depends_on:
+      fakepbx:
+        condition: service_healthy
+      fakegemini:
+        condition: service_started
