@@ -1,0 +1,61 @@
+{% extends "_layout.html" %}
+{% set h2 = "font-size:16px;margin:24px 0 8px;" %}
+{% set th = "text-align:left;padding:6px 4px;border-bottom:2px solid #d1d5db;font-size:12px;color:#4b5563;vertical-align:bottom;" %}
+{% set td = "padding:6px 4px;border-bottom:1px solid #e5e7eb;vertical-align:top;" %}
+{% set num = td ~ "text-align:right;" %}
+{% block title %}{{ title }} {{ period }}{% endblock %}
+{% block body %}
+<h1 style="font-size:20px;margin:0;">{{ title }}</h1>
+<p style="margin:4px 0 16px;color:#4b5563;">{{ period }} ({{ tz }})</p>
+{% if s.total == 0 %}
+<p style="margin:0 0 16px;padding:10px 12px;background:#fef3c7;border-left:4px solid #d97706;"><strong>No calls were recorded in this period.</strong> If calls were expected, check that ingestion is working.</p>
+{% endif %}
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+<tr><td style="{{ td }}">Total calls</td><td style="{{ num }}">{{ s.total }}</td></tr>
+<tr><td style="{{ td }}">Analysed (conversations)</td><td style="{{ num }}">{{ s.done }} ({{ s.conversations }})</td></tr>
+<tr><td style="{{ td }}">Pending</td><td style="{{ num }}">{{ s.pending }}</td></tr>
+<tr><td style="{{ td }}">Failed</td><td style="{{ num }}{% if s.failed %}color:#b91c1c;font-weight:bold;{% endif %}">{{ s.failed }}</td></tr>
+<tr><td style="{{ td }}">Average score</td><td style="{{ num }}"><strong>{{ s.avg_score|score }}</strong>{% if s.avg_score is not none %}<br><span style="font-size:12px;color:#4b5563;">from {{ s.conversations }} call{{ "" if s.conversations == 1 else "s" }}{% if s.conversations < low_sample %}, low sample{% endif %}; {{ change }}</span>{% endif %}</td></tr>
+<tr><td style="{{ td }}">Needs attention</td><td style="{{ num }}">{{ s.needs_attention }}</td></tr>
+</table>
+{% if s.pending or s.failed %}
+<p style="margin:8px 0 0;font-size:12px;color:#4b5563;">Scores, satisfaction and resolution do not include the pending and failed calls.</p>
+{% endif %}
+<h2 style="{{ h2 }}">Satisfaction</h2>
+<p style="margin:0;">{% for name, n in s.satisfaction.items() %}{{ name|title }} <strong>{{ n }}</strong>{% if not loop.last %} &middot; {% endif %}{% endfor %}</p>
+<h2 style="{{ h2 }}">Resolution</h2>
+<p style="margin:0;">{% for name, n in s.resolution.items() %}{{ name|title }} <strong>{{ n }}</strong>{% if not loop.last %} &middot; {% endif %}{% endfor %}</p>
+{% if agents %}
+<h2 style="{{ h2 }}">Agents</h2>
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+<tr><th style="{{ th }}">Agent</th><th style="{{ th }}text-align:right;">Calls</th><th style="{{ th }}text-align:right;">Avg score</th><th style="{{ th }}text-align:right;">Happy / unhappy</th><th style="{{ th }}text-align:right;">Flagged</th></tr>
+{% for a in agents %}
+<tr><td style="{{ td }}word-break:break-word;">{{ a.agent_name }}{% if a.top_flags %}<br><span style="font-size:12px;color:#4b5563;">Common flags: {{ a.top_flags|join("; ") }}</span>{% endif %}</td>
+<td style="{{ num }}">{{ a.calls }}</td>
+<td style="{{ num }}">{{ a.avg_score|score }}{% if a.calls < low_sample %}<br><span style="font-size:11px;color:#92400e;white-space:nowrap;">low sample</span>{% endif %}</td>
+<td style="{{ num }}">{{ a.satisfied }} / {{ a.dissatisfied }}</td>
+<td style="{{ num }}">{{ a.needs_attention }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if issues %}
+<h2 style="{{ h2 }}">Top issues</h2>
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+{% for i in issues %}
+<tr><td style="{{ td }}">{{ i.issue_category }}</td><td style="{{ num }}">{{ i.count }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if attention %}
+<h2 style="{{ h2 }}">Calls needing attention{% if s.needs_attention > attention|length %} (newest {{ attention|length }} of {{ s.needs_attention }}){% endif %}</h2>
+{% for c in attention %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 10px;"><tr><td style="padding:8px 12px;border-left:4px solid #b91c1c;background:#f9fafb;word-break:break-word;">
+<strong>{{ c.agent }}</strong>{% if c.agent_score is not none %}, score {{ c.agent_score }}{% endif %} <span style="color:#4b5563;">&middot; {{ c.when }}</span><br>
+{% if c.attention_reason %}<span style="color:#991b1b;">{{ c.attention_reason }}</span><br>{% endif %}
+{{ c.call_summary }}<br>
+<a href="{{ c.url }}" style="color:#1d4ed8;">Open call {{ c.id }}</a>
+</td></tr></table>
+{% endfor %}
+{% endif %}
+<p style="margin:24px 0 0;"><a href="{{ dashboard_url }}" style="color:#1d4ed8;">Open the dashboard</a></p>
+{% endblock %}

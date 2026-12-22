@@ -107,16 +107,20 @@ def _print_report(a) -> None:
     """Print a human-readable single-call report to stdout."""
     flags = "\n    ".join(a.agent_flags) if a.agent_flags else "none"
     strengths = "\n    ".join(a.strengths) if a.strengths else "none"
+    score = "n/a" if a.agent_score is None else f"{a.agent_score}/100"
+    satisfaction = a.customer_satisfaction or "n/a"
     print(f"""
 {'=' * 60}
 Call ID  : {a.call_id}
-Brand    : {a.brand}
+Brand    : {a.brand or 'unknown'}
 Category : {a.issue_category}
 Issue    : {a.issue_summary}
+Summary  : {a.call_summary}
 {'=' * 60}
 Resolution  : {a.resolution.upper()} — {a.resolution_note}
 Sentiment   : {a.customer_sentiment} ({a.sentiment_score}/5)
-Agent score : {a.agent_score}/100
+Satisfaction: {satisfaction}
+Agent score : {score}
 {'=' * 60}
 Flags    :
     {flags}
@@ -131,12 +135,17 @@ def _print_batch_summary(results: list) -> None:
     print(f"\n{'=' * 70}")
     print(f"{'CALL ID':<20} {'BRAND':<12} {'SCORE':>5}  {'RESOLUTION':<12} {'SENTIMENT'}")
     print(f"{'-' * 70}")
-    for a in sorted(results, key=lambda x: x.agent_score):
-        print(f"{a.call_id:<20} {a.brand:<12} {a.agent_score:>5}  {a.resolution:<12} {a.customer_sentiment}")
-    scores = [a.agent_score for a in results]
+    for a in sorted(results, key=lambda x: (x.agent_score is None, x.agent_score or 0)):
+        score = "n/a" if a.agent_score is None else a.agent_score
+        print(f"{a.call_id:<20} {a.brand or 'unknown':<12} {score:>5}  "
+              f"{a.resolution:<12} {a.customer_sentiment}")
+    # Voicemail and IVR-only calls are left out of the averages.
+    talks = [a for a in results if a.is_conversation]
+    scores = [a.agent_score for a in talks]
+    average = f"{sum(scores) // len(scores)}/100" if scores else "n/a"
     print(f"{'-' * 70}")
-    print(f"Analyzed: {len(results)}  |  Avg score: {sum(scores)//len(scores)}/100  |  "
-          f"Resolved: {sum(1 for a in results if a.resolution == 'resolved')}/{len(results)}")
+    print(f"Analyzed: {len(results)}  |  Avg score: {average}  |  "
+          f"Resolved: {sum(1 for a in talks if a.resolution == 'resolved')}/{len(talks)}")
     print(f"{'=' * 70}\n")
 
 

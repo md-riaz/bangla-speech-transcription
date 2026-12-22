@@ -37,3 +37,9 @@ transcription.log
 *.swp
 .DS_Store
 Thumbs.db
+
+# --- Monitoring service deployment (secrets) ---
+.env
+ssh/
+docker-compose.override.yml
+backups/

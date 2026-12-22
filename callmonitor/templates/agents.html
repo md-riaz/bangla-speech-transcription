@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "macros.html" import average, period_picker %}
+{% block title %}Agents{% endblock %}
+{% block content %}
+<h1>Agents</h1>
+{{ period_picker(period, '/agents') }}
+<p class="muted">An average from fewer than {{ LOW_SAMPLE }} calls is marked "low sample": treat it with caution.</p>
+{% if agents %}
+<table class="stack">
+  <thead><tr><th>Agent</th><th>Average score</th><th class="num">Satisfied</th><th class="num">Dissatisfied</th><th class="num">Need attention</th><th>Common problems</th></tr></thead>
+  <tbody>
+    {% for a in agents %}
+    <tr>
+      <td data-label="Agent"><a href="/calls?{{ {'agent': a.agent_name, 'from': period['from'], 'to': period['to']}|urlencode }}">{{ a.agent_name }}</a></td>
+      <td data-label="Average score">{{ average(a.avg_score, a.calls) }}</td>
+      <td data-label="Satisfied" class="num">{{ a.satisfied }}</td>
+      <td data-label="Dissatisfied" class="num">{{ a.dissatisfied }}</td>
+      <td data-label="Need attention" class="num">{{ a.needs_attention }}</td>
+      <td data-label="Common problems" lang="{{ analysis_lang }}">{{ a.top_flags|join('; ') or '–' }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>No analysed calls in this period.</p>{% endif %}
+{% endblock %}

@@ -548,8 +548,8 @@ function buildHeader(ev) {
   const dur = ev.duration ? `<span style="font-size:11px;color:var(--muted)">${Math.round(ev.duration)}s</span>` : '';
   let badges = '';
   if (a) {
-    const s = a.agent_score || 0;
-    badges += `<span class="badge bscore ${scoreCls(s)}">⚡ ${s}</span>`;
+    const s = a.agent_score;  // null when the recording is not a conversation
+    badges += `<span class="badge bscore ${s == null ? 'bx' : scoreCls(s)}">⚡ ${s ?? 'n/a'}</span>`;
     const rmap = { resolved:'bg', partial:'by', unresolved:'br', escalated:'by' };
     badges += `<span class="badge ${rmap[a.resolution]||'bx'}">${(a.resolution||'').toUpperCase()}</span>`;
     const semi = { satisfied:'😊', neutral:'😐', frustrated:'😤', angry:'😠' };
@@ -597,8 +597,9 @@ function fmtAnalysis(a) {
   const strs = (a.strengths||[]).length
     ? (a.strengths).map(s => `<li>${esc(s)}</li>`).join('')
     : '<span class="none-note">None noted</span>';
-  const sc = a.agent_score || 0;
-  const scColor = sc >= 75 ? 'var(--success)' : sc >= 50 ? 'var(--warning)' : 'var(--danger)';
+  const sc = a.agent_score ?? 'n/a';
+  const scColor = a.agent_score == null ? 'var(--muted)'
+    : sc >= 75 ? 'var(--success)' : sc >= 50 ? 'var(--warning)' : 'var(--danger)';
 
   return `<div class="an-grid">
     <div>

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Calls{% endblock %}
+{% macro choice(name, title, options, selected) %}
+<label>{{ title }}
+  <select name="{{ name }}">
+    <option value="">Any</option>
+    {% for value, text in options %}<option value="{{ value }}" {% if selected == value %}selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select>
+</label>
+{% endmacro %}
+{% block content %}
+<h1>Calls</h1>
+<details class="filters" {% if f %}open{% endif %}>
+  <summary>Filters{% if f %} ({{ f|length }} applied){% endif %}</summary>
+  <form method="get" action="/calls">
+    <label class="wide">Search words or phone number <input type="search" name="q" value="{{ f.q }}" maxlength="200"></label>
+    <label>From <input type="date" name="from" value="{{ f['from'] }}"></label>
+    <label>To <input type="date" name="to" value="{{ f['to'] }}"></label>
+    {% set agent_options = [] %}{% for a in agents %}{% set _ = agent_options.append((a, a)) %}{% endfor %}
+    {% set queue_options = [] %}{% for q in queues %}{% set _ = queue_options.append((q, q)) %}{% endfor %}
+    {{ choice('agent', 'Agent', agent_options, f.agent) }}
+    {{ choice('queue', 'Queue', queue_options, f.queue) }}
+    {{ choice('direction', 'Direction', LABELS.direction.items(), f.direction) }}
+    {{ choice('satisfaction', 'Satisfaction', LABELS.satisfaction.items(), f.satisfaction) }}
+    {{ choice('attention', 'Needs attention', [('yes', 'Yes'), ('no', 'No')], f.attention) }}
+    {{ choice('status', 'Status', LABELS.status.items(), f.status) }}
+    <label>Lowest score <input type="number" name="min_score" min="0" max="100" value="{{ f.min_score }}"></label>
+    <label>Highest score <input type="number" name="max_score" min="0" max="100" value="{{ f.max_score }}"></label>
+    <div class="actions"><button type="submit">Apply filters</button> <a href="/calls">Clear</a></div>
+  </form>
+</details>
+
+<p class="muted">{{ total }} call{{ '' if total == 1 else 's' }} found. Times are in {{ timezone_name }}.</p>
+{% if calls %}
+<table class="stack">
+  <thead><tr><th>Time</th><th>Agent</th><th>Caller → Called</th><th class="num">Length</th><th class="num">Score</th><th>Satisfaction</th><th>Summary</th></tr></thead>
+  <tbody>
+    {% for c in calls %}
+    <tr>
+      <td data-label="Time" class="nowrap"><a href="/calls/{{ c.id }}">{{ c.started_at|local('%d %b %Y, %H:%M') }}</a>
+        <div class="muted small">{{ c.direction|label('direction') }}{% if c.queue_name %} · {{ c.queue_name }}{% endif %}</div></td>
+      <td data-label="Agent">{{ c.agent_name or 'Unknown' }}</td>
+      <td data-label="Numbers" class="nowrap">{{ c.caller_number or '–' }} → {{ c.destination_number or '–' }}</td>
+      <td data-label="Length" class="num">{{ c.duration_seconds|duration }}</td>
+      <td data-label="Score" class="num">{{ c.agent_score|score }}</td>
+      <td data-label="Satisfaction">{{ c.customer_satisfaction|label('satisfaction') }}
+        {% if c.needs_attention %}<span class="tag warn">needs attention</span>{% endif %}
+        {% if c.status != 'done' %}<span class="tag">{{ c.status|label('status') }}</span>{% endif %}
+        {% if c.is_conversation == false %}<span class="tag">no conversation</span>{% endif %}</td>
+      <td data-label="Summary" class="summary" lang="{{ analysis_lang }}">{{ (c.call_summary or '')|truncate(140) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a href="{{ page_url(page - 1) }}" rel="prev">← Newer</a>{% else %}<span></span>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="{{ page_url(page + 1) }}" rel="next">Older →</a>{% else %}<span></span>{% endif %}
+</nav>
+{% else %}<p>No calls match these filters.</p>{% endif %}
+{% endblock %}

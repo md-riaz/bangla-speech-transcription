@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Call {{ call.id }}{% endblock %}
+{% macro items(title, values) %}
+<h3>{{ title }}</h3>
+{% if values %}<ul lang="{{ analysis_lang }}">{% for v in values %}<li>{{ v }}</li>{% endfor %}</ul>
+{% else %}<p class="muted">None noted.</p>{% endif %}
+{% endmacro %}
+{% block content %}
+<p><a href="/calls">← All calls</a></p>
+<h1>Call on {{ call.started_at|local }}</h1>
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+<dl class="meta">
+  <div><dt>Agent</dt><dd>{{ call.agent_name or 'Unknown' }}{% if call.extension %} (ext. {{ call.extension }}){% endif %}</dd></div>
+  <div><dt>Queue</dt><dd>{{ call.queue_name or '–' }}</dd></div>
+  <div><dt>Direction</dt><dd>{{ call.direction|label('direction') }}</dd></div>
+  <div><dt>Caller</dt><dd>{{ call.caller_name or '' }} {{ call.caller_number or '–' }}</dd></div>
+  <div><dt>Called</dt><dd>{{ call.destination_number or '–' }}</dd></div>
+  <div><dt>Length</dt><dd>{{ call.duration_seconds|duration }}</dd></div>
+  <div><dt>Status</dt><dd>{{ call.status|label('status') }}</dd></div>
+</dl>
+
+{% if user.role == 'admin' %}
+  {% if call.last_error %}<p class="alert"><strong>Last error:</strong> {{ call.last_error }}</p>{% endif %}
+  {% if call.status in ('failed', 'done') %}
+  <form method="post" action="/calls/{{ call.id }}/{{ 'retry' if call.status == 'failed' else 'reanalyze' }}" class="actions">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button type="submit">{{ 'Retry processing' if call.status == 'failed' else 'Analyse again' }}</button>
+  </form>
+  {% endif %}
+{% endif %}
+
+<div class="detail">
+  <div>
+    <section class="player">
+      <h2>Recording</h2>
+      {% if has_audio %}
+      <audio id="audio" controls preload="metadata" src="/calls/{{ call.id }}/audio"></audio>
+      {% elif call.status == 'done' or call.audio_file %}
+      <p class="muted">The audio was removed. The transcript and analysis are kept.</p>
+      {% else %}
+      <p class="muted">The audio has not been downloaded yet, or it has been removed.</p>
+      {% endif %}
+    </section>
+    <section>
+      <h2>Transcript</h2>
+      {% if transcript %}
+      {% if has_audio %}<p class="muted small">Select a time to play from that point.</p>{% endif %}
+      <ol class="transcript" lang="{{ call_lang }}">
+        {% for seg in transcript.segments %}
+        {% set start = seg.get('start') or 0 %}
+        <li data-start="{{ start }}">
+          {% if has_audio %}<button type="button" class="stamp" data-seek="{{ start }}">{{ start|duration }}</button>
+          {% else %}<span class="stamp">{{ start|duration }}</span>{% endif %}
+          <span class="speaker" lang="en">{{ seg.get('speaker') or '' }}</span>
+          <span class="said">{{ seg.get('text') or '' }}</span>
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}<p class="muted">No transcript yet.</p>{% endif %}
+    </section>
+  </div>
+
+  <div>
+    {% if a %}
+    <section>
+      <h2>Summary</h2>
+      <p lang="{{ analysis_lang }}">{{ a.call_summary }}</p>
+      {% if not a.is_conversation %}<p class="notice">Not a conversation (voicemail, menu or silence). It is not scored and not counted in averages.</p>{% endif %}
+      {% if a.needs_attention %}<p class="alert"><strong>Needs attention.</strong> <span lang="{{ analysis_lang }}">{{ a.attention_reason or '' }}</span></p>{% endif %}
+      <dl class="facts">
+        <dt>Category</dt><dd>{{ a.issue_category|label('category') }}</dd>
+        <dt>Customer need</dt><dd lang="{{ analysis_lang }}">{{ a.issue_summary }}</dd>
+        {% if a.brand %}<dt>Brand</dt><dd>{{ a.brand }}</dd>{% endif %}
+        <dt>Resolution</dt><dd>{{ a.resolution|label('resolution') }}<div lang="{{ analysis_lang }}">{{ a.resolution_note }}</div></dd>
+        <dt>Satisfaction</dt><dd>{{ a.customer_satisfaction|label('satisfaction') }}<div lang="{{ analysis_lang }}">{{ a.satisfaction_reason }}</div></dd>
+        <dt>Customer mood</dt><dd>{{ a.customer_sentiment|label('sentiment') }} ({{ a.sentiment_score }} of 5)</dd>
+      </dl>
+    </section>
+    <section>
+      <h2>Agent score: {{ a.agent_score|score }}{% if a.agent_score is not none %} of 100{% endif %}</h2>
+      {% if a.criteria %}
+      <table class="split">
+        <thead><tr><th>Criterion</th><th class="num">Out of 20</th><th aria-hidden="true"></th></tr></thead>
+        <tbody>
+          {% for key, name in LABELS.criteria.items() %}
+          <tr><th scope="row">{{ name }}</th><td class="num">{{ a.criteria.get(key)|score }}</td>
+            <td class="barcell"><svg class="bar" viewBox="0 0 20 8" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="20" height="8"/><rect class="fill" width="{{ a.criteria.get(key, 0) }}" height="8"/></svg></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      {{ items('Strengths', a.strengths) }}
+      {{ items('Problems observed', a.agent_flags) }}
+      <h3>Coaching tip</h3>
+      <p lang="{{ analysis_lang }}">{{ a.coaching_tip }}</p>
+    </section>
+    {% else %}<section><h2>Analysis</h2><p class="muted">No analysis yet.</p></section>{% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/app.js" defer></script>{% endblock %}

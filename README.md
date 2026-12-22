@@ -1,12 +1,30 @@
 # call-intelligence-pipeline
 
+## Call monitoring service for FusionPBX
+
+A self-hosted service that picks up new recorded calls from FusionPBX, transcribes and scores
+them, shows them in a password-protected dashboard and emails daily and weekly reports plus
+alerts. It runs with Docker Compose on a separate server and only reads from the PBX.
+
+**Setup, security, backup and troubleshooting: [docs/DEPLOY.md](docs/DEPLOY.md)**
+
+The rest of this page is about the command-line tools and the demo web UI, which work on any
+audio files.
+
+---
+
+## Command-line tools and demo
+
 Turn **call recordings** into transcripts, quality scores, and agent coaching insights —
 in **any language**, from a command line or a browser.
 
-Powered by **Google Gemini** — free tier 500 requests/day, excellent Bengali accuracy.
+Powered by **Google Gemini**, with good Bengali accuracy. It has a free tier for trying it
+out; check Google's [current rate limits](https://ai.google.dev/gemini-api/docs/rate-limits).
 
 > Tested on real Bengali call center audio (8 kHz phone lines, noisy environments).
-> `gemini-3.1-flash-lite` is the default — 500 RPD free, excellent Bengali accuracy.
+> `gemini-3.1-flash-lite` is the default. Do not use the free tier for real customer calls:
+> [Google's pricing page](https://ai.google.dev/gemini-api/docs/pricing) says free-tier data is
+> used to improve its products.
 
 > Works with recordings from **any** source — IP-PBX/SIP systems (FreeSWITCH,
 > Asterisk, FusionPBX, 3CX), softphones, mobile call recorders, Zoom/Meet exports,
@@ -26,8 +44,7 @@ Powered by **Google Gemini** — free tier 500 requests/day, excellent Bengali a
 - **Batch or single file** — process one recording or recurse a whole folder, optionally
   limited to the last N days. Already-processed files are skipped.
 - **Three output formats** — `.json` (structured), `.txt` (readable), `.srt` (subtitles).
-- **Multi-key rotation** — add multiple API keys to multiply your free-tier quota.
-  3 Gemini keys × 500 RPD = 1,500 free calls/day.
+- **Multi-key rotation** — a rate-limited key rests for a short cooldown while another is used.
 - **Web UI** — drag-and-drop demo interface with real-time per-file progress, transcript
   viewer, and analysis dashboard (agent score, sentiment, flags, coaching tips).
 - **Installable CLI** — `transcribe`, `transcribe-analyze`.
@@ -38,7 +55,7 @@ Powered by **Google Gemini** — free tier 500 requests/day, excellent Bengali a
 
 - **Python 3.9+**
 - **ffmpeg** (system package — *not* installed by pip)
-- A free Gemini API key — [aistudio.google.com](https://aistudio.google.com), no card needed
+- A Gemini API key (free tier is enough to try the CLI) — [aistudio.google.com](https://aistudio.google.com), no card needed
 
 **Install ffmpeg:**
 
@@ -216,7 +233,7 @@ sudo supervisorctl restart call-intelligence-demo
 # Transcribe a Bengali call recording
 transcribe --file call.wav --language bn --labels "Agent,Customer"
 
-# Use a higher-quality model (20 RPD free instead of 500)
+# Use a higher-quality model (lower free quota)
 transcribe --file call.wav --model gemini-2.5-flash --language bn
 
 # Analyze the transcript — scores, sentiment, flags
@@ -252,7 +269,7 @@ Each recording produces `transcripts/<name>.json`, `.txt`, and `.srt`.
 
 **Model options:**
 
-| Model | RPD (free) | Notes |
+| Model | Free requests/day | Notes |
 |---|---|---|
 | `gemini-3.1-flash-lite` | **500** | Default — best free-tier throughput |
 | `gemini-2.5-flash` | 20 | Higher quality, lower free quota |
@@ -280,7 +297,8 @@ transcribe-analyze --input transcripts/ --model gemini-2.5-flash
 | `--reanalyze` | Re-analyze files that already have a score |
 | `--no-csv` | Skip writing `analysis_summary.csv` |
 
-Each analyzed file gets an `analysis` block added to its JSON:
+Each analyzed file gets an `analysis` block added to its JSON. `agent_score` is the sum of the
+five `criteria` (0–20 each); score and satisfaction are null when there was no conversation:
 
 ```json
 "analysis": {
@@ -291,7 +309,14 @@ Each analyzed file gets an `analysis` block added to its JSON:
   "resolution_note": "Invoice promised but balance update not confirmed on the call.",
   "customer_sentiment": "frustrated",
   "sentiment_score": 2,
-  "agent_score": 90,
+  "is_conversation": true,
+  "call_summary": "The customer asked for an invoice after a manual recharge.",
+  "customer_satisfaction": "neutral",
+  "satisfaction_reason": "The customer accepted the promise without further complaint.",
+  "criteria": {"greeting": 18, "listening": 17, "knowledge": 16, "politeness": 19, "resolution": 12},
+  "needs_attention": false,
+  "attention_reason": null,
+  "agent_score": 82,
   "agent_flags": ["did not address customer's recurring manual recharge complaint"],
   "strengths": ["polite throughout", "confirmed contact number back to customer"],
   "coaching_tip": "Acknowledge recurring issues and give a timeline or escalation path."
@@ -329,13 +354,15 @@ print(analysis.agent_score, analysis.coaching_tip)
 
 ## Multi-key rotation
 
-Each Google AI Studio project has its own daily quota. Add multiple keys to multiply
-your free-tier limit — rotation is automatic on `429 RESOURCE_EXHAUSTED`.
+With several keys, the CLI and demo switch to the next one on `429 RESOURCE_EXHAUSTED`; a
+rate-limited key is used again after a cooldown. This is meant for testing. For production use
+one key from a project with billing enabled rather than pooling free keys (the monitoring
+service accepts a single `GOOGLE_API_KEY`).
 
 **In `config.env`:**
 
 ```bash
-# Option A — comma-separated (3 keys × 500 RPD = 1,500 free calls/day)
+# Option A — comma-separated
 GOOGLE_API_KEYS=AIza...key1,AIza...key2,AIza...key3
 
 # Option B — numbered (easier to enable/disable one at a time)
@@ -397,9 +424,9 @@ progress updates in real time as transcription and analysis complete.
 
 | Symptom | Fix |
 |---|---|
-| `429 RESOURCE_EXHAUSTED` | Daily limit hit. Add more API keys via `GOOGLE_API_KEYS` in `config.env` (or comma-separate them in the UI), or wait until the next day. See [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits). |
+| `429 RESOURCE_EXHAUSTED` | Rate or daily limit hit. Wait, or use a key with billing enabled. See [rate limits](https://ai.google.dev/gemini-api/docs/rate-limits). |
 | Empty or garbled transcript | Confirm the file has speech. Try forcing the language (e.g. `--language bn`). |
-| Speaker labels reversed | Gemini infers roles from context. If the agent answers first and is labelled `Customer`, flip the labels: `--labels "Customer,Agent"` (or swap them in the UI). |
+| Speaker labels reversed | Labels the model names (for example `Agent`, `Customer`) are kept; generic `Speaker 1/2` are assigned in order of first appearance. For those, list the first speaker first in `--labels`. |
 | `ffmpeg: command not found` | Install via your OS package manager (`apt`/`brew`/`choco`). |
 | Web UI shows no progress (SSE broken) | Check that nginx has `proxy_buffering off` and the `X-Accel-Buffering: no` response header — both are set in the provided `demo/nginx.conf`. |
 | Web UI upload rejected | File exceeds nginx `client_max_body_size` (default 200 MB in the provided config). Increase it or compress the recording first. |
@@ -412,6 +439,8 @@ progress updates in real time as transcription and analysis complete.
 
 ```
 call-intelligence-pipeline/
+├── callmonitor/            # FusionPBX monitoring service (docs/DEPLOY.md)
+├── docker-compose.yml      # its Compose stack
 ├── transcribe/
 │   ├── gemini_engine.py    # Google Gemini transcription backend
 │   ├── key_pool.py         # multi-key rotation (auto on 429)
@@ -428,7 +457,7 @@ call-intelligence-pipeline/
 │   │   └── index.html      # single-page drag/drop UI
 │   ├── nginx.conf          # reverse proxy on port 3433
 │   └── supervisor.conf     # process manager config
-├── tests/                  # fast smoke tests (no API calls required)
+├── tests/                  # tests (no real API calls); tests/e2e/run.sh runs the whole stack
 ├── samples/                # put your own audio here (git-ignored)
 ├── setup.sh                # one-command installer (Debian/Ubuntu)
 ├── config.example.env      # copy to config.env for persistent defaults
@@ -441,7 +470,9 @@ call-intelligence-pipeline/
 
 ## Privacy
 
-Call recordings can contain personal data.
+Call recordings can contain personal data. The monitoring service keeps transcripts and, for a
+limited time, audio copies on its server; see [docs/DEPLOY.md](docs/DEPLOY.md). The points
+below are about the CLI and demo.
 
 - Audio files and `transcripts/` are **git-ignored** — never commit real recordings.
 - Audio is sent to the Google Gemini API for transcription and analysis.

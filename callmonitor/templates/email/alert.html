@@ -1,0 +1,21 @@
+{% extends "_layout.html" %}
+{% set td = "padding:6px 4px;border-bottom:1px solid #e5e7eb;vertical-align:top;" %}
+{% block title %}Call alert{% endblock %}
+{% block body %}
+<h1 style="font-size:20px;margin:0 0 12px;">Call alert</h1>
+<p style="margin:0 0 16px;padding:10px 12px;background:#fef2f2;border-left:4px solid #b91c1c;"><strong>{{ reasons|join(", ") }}</strong></p>
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+{% for label, value in [
+  ("Agent", call.agent), ("Time", call.when ~ " (" ~ tz ~ ")"), ("Queue", call.queue_name),
+  ("Direction", call.direction), ("Score", "n/a" if call.agent_score is none else call.agent_score),
+  ("Satisfaction", call.customer_satisfaction), ("Resolution", call.resolution),
+  ("Sentiment", call.customer_sentiment)] if value is not none %}
+<tr><td style="{{ td }}color:#4b5563;width:35%;">{{ label }}</td><td style="{{ td }}">{{ value }}</td></tr>
+{% endfor %}
+</table>
+{% if call.attention_reason %}
+<p style="margin:16px 0 0;word-break:break-word;color:#991b1b;">{{ call.attention_reason }}</p>
+{% endif %}
+<p style="margin:16px 0 0;word-break:break-word;">{{ call.call_summary }}</p>
+<p style="margin:20px 0 0;"><a href="{{ call.url }}" style="color:#1d4ed8;font-weight:bold;">Open call {{ call.id }}</a></p>
+{% endblock %}

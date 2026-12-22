@@ -22,9 +22,21 @@ dependencies = []
 [project.optional-dependencies]
 # Google Gemini backend — best Bengali accuracy, free tier 20–500 RPD.
 gemini = ["google-genai>=1.0.0"]
+# FusionPBX monitoring service (see docs/DEPLOY.md).
+monitor = [
+    "google-genai>=1.0.0",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.18",
+    "itsdangerous>=2.2",
+    "psycopg[binary,pool]>=3.2",
+    "paramiko>=3.4",
+    "tzdata",
+]
 # Reporting helpers (CSV/Excel export).
 reports = ["pandas", "openpyxl", "jinja2"]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "ruff", "httpx"]
 
 [project.scripts]
 transcribe = "transcribe.cli:main"
@@ -35,4 +47,13 @@ Homepage = "https://github.com/md-riaz/call-intelligence-pipeline"
 Issues = "https://github.com/md-riaz/call-intelligence-pipeline/issues"
 
 [tool.setuptools]
-packages = ["transcribe"]
+packages = ["transcribe", "callmonitor"]
+
+[tool.setuptools.package-data]
+callmonitor = ["migrations/*.sql", "templates/**/*", "static/**/*"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
